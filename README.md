@@ -64,6 +64,12 @@ For a client that only supports the legacy SSE transport (e.g. via `mcp-remote`)
 }
 ```
 
+## Connecting to Claude (using Claude CLI)
+
+```
+claude mcp add --transport http vehicle-locator http://localhost:8787/mcp
+```
+
 ## Notes
 
 - The Vehicle Locator API has no native search/filter query params — `search_vehicles` fetches `GET /vehicles` and filters client-side (case-insensitive substring match on text fields, exact match on `year`/`status`), or calls `GET /vehicles/{id}` directly when `id` is supplied.
