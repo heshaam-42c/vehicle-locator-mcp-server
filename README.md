@@ -21,16 +21,7 @@ cp .env.example .env
 Edit `.env`:
 
 - `VEHICLE_API_BASE_URL` — where the Vehicle Locator API is running (default `http://localhost:3000`).
-- `VEHICLE_API_TOKEN` — a bearer JWT for the API. Obtain one first:
-
-  ```bash
-  curl -X POST http://localhost:3000/user/login \
-    -H "Content-Type: application/json" \
-    -d '{"email":"you@test.com","pass":"yourpassword"}'
-  ```
-
-  Copy the `token` field from the response into `VEHICLE_API_TOKEN`.
-
+- `VEHICLE_API_EMAIL` / `VEHICLE_API_PASSWORD` — credentials for a Vehicle Locator API account. The server logs in with these via `POST /user/login` itself (on first request, and again whenever the cached token expires or is rejected), so there's no token to fetch or copy by hand.
 - `PORT` — port for this MCP server itself (default `8787`).
 
 ## Run
@@ -73,4 +64,4 @@ claude mcp add --transport http vehicle-locator http://localhost:8787/mcp
 ## Notes
 
 - The Vehicle Locator API has no native search/filter query params — `search_vehicles` fetches `GET /vehicles` and filters client-side (case-insensitive substring match on text fields, exact match on `year`/`status`), or calls `GET /vehicles/{id}` directly when `id` is supplied.
-- `VEHICLE_API_TOKEN` is a static token read from the environment; if the API rejects it (expired/invalid), re-run the login curl command above and update `.env`.
+- The bearer token is obtained automatically via `POST /user/login` using `VEHICLE_API_EMAIL`/`VEHICLE_API_PASSWORD`, cached in memory, and refreshed proactively before it expires (from the JWT's `exp` claim) or reactively on any `401` from the API.
