@@ -7,6 +7,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { searchVehiclesInputSchema, searchVehicles } from './searchVehicles.js';
 import { addVehicleInputSchema, addVehicle } from './addVehicle.js';
+import { requireAuth, principalOf, protectedResourceMetadata, RESOURCE_METADATA_PATH } from './auth.js';
 
 const PORT = process.env.PORT || 8787;
 
@@ -73,11 +74,28 @@ function createServer() {
 const app = express();
 app.use(express.json());
 
+// Unauthenticated discovery endpoint (RFC 9728). Also served at the root
+// well-known path for clients that don't append the resource path.
+app.get(RESOURCE_METADATA_PATH, protectedResourceMetadata);
+app.get('/.well-known/oauth-protected-resource', protectedResourceMetadata);
+
+// Every MCP endpoint requires a valid OAuth access token.
+app.use(['/mcp', '/sse', '/messages'], requireAuth);
+
+function rejectForeignSession(res) {
+  res.status(403).json({
+    jsonrpc: '2.0',
+    error: { code: -32000, message: 'Forbidden: session belongs to a different principal' },
+    id: null,
+  });
+}
+
 // One transport per active SSE connection, keyed by MCP session id.
 const transports = new Map();
 
 app.get('/sse', async (req, res) => {
   const transport = new SSEServerTransport('/messages', res);
+  transport.principal = principalOf(req);
   transports.set(transport.sessionId, transport);
 
   res.on('close', () => {
@@ -95,6 +113,10 @@ app.post('/messages', async (req, res) => {
     res.status(400).send('No active SSE session for the given sessionId');
     return;
   }
+  if (transport.principal !== principalOf(req)) {
+    rejectForeignSession(res);
+    return;
+  }
   await transport.handlePostMessage(req, res, req.body);
 });
 
@@ -109,6 +131,10 @@ app.all('/mcp', async (req, res) => {
 
   if (sessionId && streamableTransports.has(sessionId)) {
     transport = streamableTransports.get(sessionId);
+    if (transport.principal !== principalOf(req)) {
+      rejectForeignSession(res);
+      return;
+    }
   } else if (!sessionId && req.method === 'POST' && isInitializeRequest(req.body)) {
     transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
@@ -116,6 +142,7 @@ app.all('/mcp', async (req, res) => {
         streamableTransports.set(sid, transport);
       },
     });
+    transport.principal = principalOf(req);
     transport.onclose = () => {
       if (transport.sessionId) {
         streamableTransports.delete(transport.sessionId);
@@ -141,4 +168,5 @@ app.listen(PORT, () => {
   console.log(`  Streamable HTTP: ALL  http://localhost:${PORT}/mcp`);
   console.log(`  Legacy SSE:      GET  http://localhost:${PORT}/sse`);
   console.log(`                   POST http://localhost:${PORT}/messages?sessionId=<id>`);
+  console.log(`  OAuth metadata:  GET  http://localhost:${PORT}${RESOURCE_METADATA_PATH}`);
 });
